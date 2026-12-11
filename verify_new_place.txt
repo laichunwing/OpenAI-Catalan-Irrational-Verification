@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # verify_real_place.py -- PROGRAM 4, standalone.
 # Section 7, real place.  Table 2 belongs to verify_table2.py;
 # it is not referenced, imported, or recomputed here.
