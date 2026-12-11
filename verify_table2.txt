@@ -1,0 +1,245 @@
+#!/usr/bin/env python3
+# verify_table2.py -- Catalan determinant bound, Table 2, all 50 rows.
+# python3 verify_table2.py        (needs: pip install mpmath)
+#
+# Formulae (paper Eq. 61, 76, 77 and the X_k / Y_k definitions):
+#   alpha=11/48  beta=7/48  gamma=4/48  eta=2/48      (n = 48, Eq. 61)
+#   W_k(x) = (a+2g)log|x| + 2e*log(1-x) - (k/2+a+e+g)log(1+x^2)
+#   W_s(s) = b*log s + g*log(1-s)
+#   D(x)   = 2g - 2x^2/(1+x^2)                        (Eq. 76)
+#   ||u||_*^2 = sum l_k^2/k + 2 sum l_k r_z z^k/k - sum r_z r_z' Log(1-zz')
+#   T(u,x) = sum l_k T_k(x)/k - (1/2) sum r_z Log(1-2xz+z^2)
+#   S(u,x) = sum l_k x^k/k - sum r_z Log(1-xz)        (Eq. 77)
+#   X_k = W_k + lam_k D - 2k T(p,x) - S(v,x)
+#   Y_k = b*log x + g*log(1-x) + 2 T(v,x)
+#
+# Table 2 values are rational upper bounds rounded UP to 12 decimals, so
+# the acceptance test is   computed <= tabulated + 1e-12.
+
+import re
+import mpmath as mp
+
+mp.mp.dps = 40
+
+# ---- Eq. (61), n = 48 ----
+ALPHA = mp.mpf(11) / 48
+BETA  = mp.mpf(7)  / 48
+GAMMA = mp.mpf(4)  / 48
+ETA   = mp.mpf(2)  / 48
+
+LAM = {2: mp.mpf(0), 1: mp.mpf('2.47405979')}   # lambda_2 = 0, lambda_1 from certificate
+SCL = mp.mpf(10) ** -8                          # coefficient factor 1e-8
+
+# ---- Table 2, p.39-40, verbatim: kappa, func, 1e10*x, type, upper bound ----
+TABLE2 = """
+2 X-9601109148 B-0.984034048775
+2 X-8942317572 B-0.984375363807
+2 X-7608305633 B-0.984034052640
+2 X-6503394794 B-0.984105522615
+2 X-5185864065 B-0.984034053414
+2 X-4015634158 B-0.984092061375
+2 X-3108806646 B-0.984034037901
+2 X-2067921826 B-0.984364031075
+2 X-1589849496 B-0.984034038450
+2 X 1531948062 B-0.984033385315
+2 X 2072448179 B-0.984776982913
+2 X 3208186484 B-0.984034026898
+2 X 4381119427 B-0.984264010107
+2 X 5851354199 B-0.984034029391
+2 X 7269030693 B-0.984245044505
+2 X 8390277402 B-0.984034016294
+2 X 9332614564 B-0.984567630027
+2 X 9709786219 B-0.984033926884
+2 X-10000000000 P-0.986727371546
+2 Y 176402802 B-1.608946411646
+2 Y 330649406 B-1.609949505120
+2 Y 764952882 B-1.608960295828
+2 Y 1227250753 B-1.609094597854
+2 Y 2149465998 B-1.608960426500
+2 Y 3048189112 B-1.608992193672
+2 Y 4322699096 B-1.608960428486
+2 Y 5564757994 B-1.608979509517
+2 Y 6801929373 B-1.608960430478
+2 Y 8031988371 B-1.608990548812
+2 Y 8877037851 B-1.608960429811
+2 Y 9577761832 B-1.609055802895
+2 Y 9838463999 B-1.608960412835
+2 Y 9972727815 B-1.609694899071
+2 Y 9992037196 B-1.608958123669
+2 Y 2500000000 P-1.608973617030
+2 Y 5000000000 P-1.608971701898
+2 Y 7500000000 P-1.608976908052
+1 X-9917299785 B-2.778491531574
+1 X-2259572153 B-1.324666731948
+1 X 2543808026 B-1.324655807046
+1 X 4437270259 B-1.352236629957
+1 X 6348298970 B-1.324666329425
+1 X-10000000000 P-2.775818077526
+1 X-5000000000 P-1.544057819905
+1 X 5000000000 P-1.347557680876
+1 Y 532669786 B-1.428286151250
+1 Y 2504239325 B-1.515602647362
+1 Y 5701738806 B-1.428335732372
+1 Y 7966939383 B-1.465686164672
+1 Y 9454490138 B-1.428335358167
+"""
+
+# ---- certificate coefficients (x 1e-8); d = 10 for kappa=2, d = 8 for kappa=1 ----
+P_FIN = {2: [45559127, -50750856, -6578767, 13970217, 4786184,
+             -4292433, -576704, 1311615, 671564, -346453],
+         1: [11913521, -79993701, -21956443, 37903579,
+             10744022, -2073193, 570246, -24939103]}
+V_FIN = {2: [-23910158, 21152432, -2885110, -11558199, 6485289,
+             1456821, -1912176, -2263524, 2742210, -1162454],
+         1: [-89913025, 52874280, 45168341, -30708629,
+             -19269841, 33922112, 9819141, -16992389]}
+
+# (z, a, b) -> poles z with r = (a - i b)/2 * 1e-8, plus conjugates
+P_TAIL = [(0.85, -9338452, None), (0.94, -2141509, None),
+          (0.7j, -66277922, -31907569), (0.85j, -1231651, 6002645),
+          (0.092+0.92j, -3225918, 8928234), (-0.092+0.92j, -2105536, -9091287)]
+V_TAIL = [(-0.8, 15199211, None), (-0.96, 4451662, None),
+          (0.88, 2545398, None), (0.95, -4932634, None),
+          (0.984, 11618157, None),
+          (0.78j, 27238714, -38447936), (0.9j, -31341084, -30188786),
+          (0.955j, -6693542, 11912254), (0.984j, 2055213, -21715849)]
+
+
+# ---------------------------------------------------------------- helpers
+def cheb(k, x):
+    """Chebyshev T_k(x) by recurrence (complex x)."""
+    if k == 0:
+        return mp.mpc(1)
+    t0, t1 = mp.mpc(1), mp.mpc(x)
+    for _ in range(2, k + 1):
+        t0, t1 = t1, 2*x*t1 - t0
+    return t1
+
+
+def seq(kappa, which):
+    """(l, [(z, r_z)]) with the 1e-8 factor applied."""
+    fin = (P_FIN if which == "p" else V_FIN)[kappa]
+    tails = [] if kappa == 1 else (P_TAIL if which == "p" else V_TAIL)
+    poles = []
+    for z, a, b in tails:
+        z = mp.mpc(z)
+        if b is None:
+            poles.append((z, mp.mpf(a)*SCL))
+        else:
+            r = (mp.mpf(a) - mp.mpc(0, b))/2 * SCL
+            poles += [(z, r), (mp.conj(z), mp.conj(r))]
+    return [mp.mpf(c)*SCL for c in fin], poles
+
+
+# ---------------------------------------------------------------- Eq. (76)
+def Wfun(kappa, x):
+    x = mp.mpc(x)
+    return ((ALPHA + 2*GAMMA)*mp.log(abs(x))
+            + 2*ETA*mp.log(1 - x)                       # + 2 eta log(1-x)
+            - (mp.mpf(kappa)/2 + ALPHA + ETA + GAMMA)*mp.log(1 + x*x))
+
+
+def Dfun(x):
+    x = mp.mpf(x)
+    return 2*GAMMA - 2*x**2/(1 + x**2)                  # even function
+
+
+# ---------------------------------------------------------------- Eq. (77)
+def Tfun(u, poles, x):
+    x = mp.mpc(x)
+    tot = mp.mpc(0)
+    for k, uk in enumerate(u, 1):
+        if uk:
+            tot += uk*cheb(k, x)/k
+    for z, r in poles:
+        tot -= r/2 * mp.log(1 - 2*x*z + z*z)            # the -1/2 factor
+    return tot
+
+
+def Sfun(l, poles, x):
+    x = mp.mpc(x)
+    tot = mp.mpc(0)
+    for k, lk in enumerate(l, 1):
+        if lk:
+            tot += lk*x**k/k
+    for z, r in poles:
+        tot -= r*mp.log(1 - x*z)
+    return tot
+
+
+def norm_sq(l, poles):
+    """||u||_*^2 (Eq. 77 with poles)."""
+    tot = mp.mpc(0)
+    for k, lk in enumerate(l, 1):
+        if lk:
+            tot += lk*lk/k
+    for z, r in poles:
+        zk = mp.mpc(1)
+        for k in range(1, len(l) + 1):
+            zk *= z
+            if l[k-1]:
+                tot += 2*r*l[k-1]*zk/k
+    for z, r in poles:
+        for w, s in poles:
+            tot -= r*s*mp.log(1 - z*w)
+    return mp.re(tot)
+
+
+# ---------------------------------------------------------------- X_k, Y_k
+def Xval(kappa, x):
+    p, rp = seq(kappa, "p")
+    v, rv = seq(kappa, "v")
+    return mp.re(Wfun(kappa, x) + LAM[kappa]*Dfun(x)
+                 - 2*kappa*Tfun(p, rp, x) - Sfun(v, rv, x))
+
+
+def Yval(kappa, x):
+    v, rv = seq(kappa, "v")
+    return mp.re(BETA*mp.log(x) + GAMMA*mp.log(1 - x) + 2*Tfun(v, rv, x))
+
+
+# ---------------------------------------------------------------- main
+def main():
+    tok = re.compile(r'([12])\s*([XY])\s*(-?\d+)\s*([BP])\s*(-?\d+\.\d+)')
+    rows = [(int(k), f, int(x), t, mp.mpf(v))
+            for k, f, x, t, v in tok.findall(TABLE2)]
+    n = len(rows)
+    print("rows parsed: %d   (expected 50)" % n)
+    if n != 50:
+        print("parser lost rows -- stopping")
+        return
+
+    # reference values (Eq. 90 norm constants), printed for information
+    for k in (2, 1):
+        p, rp = seq(k, "p"); v, rv = seq(k, "v")
+        print("k=%d   k*||p||_*^2 + ||v||_*^2/2 = %s"
+              % (k, mp.nstr(k*norm_sq(p, rp) + norm_sq(v, rv)/2, 14)))
+
+    ok = 0
+    worst = None
+    print("\n k ty x                computed        tabulated        diff")
+    for k, f, x10, typ, tab in rows:
+        x = mp.mpf(x10) * mp.mpf('1e-10')
+        if f == "X":
+            got = Xval(k, x)
+        else:
+            got = Yval(k, x)
+        diff = got - tab
+        good = diff <= mp.mpf('1e-12')
+        ok += good
+        if worst is None or diff > worst[0]:
+            worst = (diff, k, f, x10, typ)
+        print(" %d  %s %-16s %-15s %-15s %-9s %s" % (
+            k, f, mp.nstr(x, 11), mp.nstr(got, 13), mp.nstr(tab, 13),
+            mp.nstr(diff, 4), "ok" if good else "BAD"))
+
+    print("\n%d / %d rows satisfy computed <= tabulated + 1e-12" % (ok, n))
+    if ok == n:
+        print("ALL ROWS MATCH")
+        return
+    d, k, f, x10, typ = worst
+    print("worst violation: %s at k=%d %s x=%d (%s)" % (mp.nstr(d, 4), k, f, x10, typ))
+
+
+if __name__ == "__main__":
+    main()

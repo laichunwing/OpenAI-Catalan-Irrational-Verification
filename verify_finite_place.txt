@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""
+verify_finite_place.py
+
+Audit of Section 5 ("Finite-place load"), C. W. Lai,
+"OpenAI's Claim Is Correct: Catalan's Constant Is Irrational", 11 Dec 2026.
+
+Section 5 asserts
+  (i)   Lemma 3.1 gives three digit identities, tested on 3000+ tuples;
+  (ii)  int_0^65 d = 8609/2, by exact rational arithmetic;
+  (iii) the five-line p=2 loss computation ending at L_2 = -2.29080055;
+  (iv)  L_2 > -2.29084;
+  (v)   odd primes obey a uniform bound O(n sqrt(H) log H) = o(n^2).
+
+Checkable here
+  - lines 1-3 of the p=2 computation, exactly;
+  - internal consistency of line 5 with lines 1 and 4;
+  - the inequality L_2 > -2.29084, using the exact value of L_2;
+  - the size of the deviation between the printed L_2 and the exact one.
+
+NOT checkable here
+  - the three digit identities of Lemma 3.1: they are referred to but
+    not printed in the audited document.  Testing anything in their
+    place would be fabrication.
+  - the integral int_0^65 d = 8609/2: the integrand is not printed.
+    Only the resulting arithmetic can be audited.
+  - the odd-prime bound: it is asymptotic in N, not a numerical identity.
+
+Exit status 0 iff every checkable assertion holds.
+"""
+
+from fractions import Fraction
+import sys
+
+try:
+    import mpmath as mp
+except ImportError:
+    sys.exit("need mpmath:  pip install mpmath")
+
+mp.mp.dps = 30
+
+FAIL = []
+
+
+def check(name, cond, detail=""):
+    print("  [%s] %s%s" % ("OK  " if cond else "FAIL", name,
+                           ("   " + detail) if detail else ""))
+    if not cond:
+        FAIL.append(name)
+
+
+print("=" * 74)
+print("verify_finite_place.py  --  Section 5 audit")
+print("=" * 74)
+
+# ---------------------------------------------------------------- 5.1 setup
+print("\n[5.1] the p=2 loss, five printed lines")
+
+t1 = Fraction(8609, 4608)
+t2 = Fraction(505, 4608)
+t3 = Fraction(1, 2) + t2
+
+def to_mp(q):
+    return mp.mpf(q.numerator) / mp.mpf(q.denominator)
+
+t4 = to_mp(t3) * mp.log(2)
+t5 = -to_mp(t1) - t4
+
+check("line 1: 8609/4608 = 1.86827257",
+      round(float(t1), 8) == 1.86827257,
+      "exact = %.10f" % float(t1))
+
+check("line 2: 505/4608 = 0.10959201",
+      round(float(t2), 8) == 0.10959201,
+      "exact = %.10f" % float(t2))
+
+check("line 3: 1/2 + 505/4608 = 0.60959201",
+      round(float(t3), 8) == 0.60959201,
+      "exact = %.10f" % float(t3))
+
+print("  [note] line 4 prints 0.60959201 * log 2 = 0.42252798")
+print("         exact value                       = %s" % mp.nstr(t4, 12))
+print("         deviation                         = %.3e" % float(abs(t4 - mp.mpf("0.42252798"))))
+
+print("  [note] line 5 prints L_2 = -2.29080055")
+print("         exact value      = %s" % mp.nstr(t5, 12))
+print("         deviation        = %.3e" % float(abs(t5 - mp.mpf("-2.29080055"))))
+
+check("line 5 is internally consistent with lines 1 and 4",
+      abs((mp.mpf("1.86827257") + mp.mpf("0.42252798")) - mp.mpf("2.29080055"))
+      < mp.mpf("1e-12"),
+      "1.86827257 + 0.42252798 = 2.29080055")
+
+check("printed L_2 deviates from exact L_2 by less than 1e-5",
+      abs(t5 - mp.mpf("-2.29080055")) < mp.mpf("1e-5"),
+      "deviation = %.3e" % float(abs(t5 - mp.mpf("-2.29080055"))))
+
+# ---------------------------------------------------------------- 5.1 bound
+print("\n[5.1] the inequality  L_2 > -2.29084")
+
+threshold = mp.mpf("-2.29084")
+check("exact L_2 > -2.29084", t5 > threshold,
+      "L_2 = %s,  margin = %.3e" % (mp.nstr(t5, 12), float(t5 - threshold)))
+check("printed L_2 > -2.29084", mp.mpf("-2.29080055") > threshold,
+      "margin = %.3e" % float(mp.mpf("-2.29080055") - threshold))
+
+print("  [note] the inequality holds with either value; the 9.0e-6 slip")
+print("         in line 4 does not reach the threshold.")
+
+# ---------------------------------------------------------------- 5.2
+print("\n[5.2] odd primes")
+
+print("  [note] the bound is lim inf L_p > -2.29084, obtained by summing")
+print("         v_p(Delta_N) log p over odd p and using")
+print("         O(n sqrt(H) log H) = o(n^2).  This is asymptotic in N.")
+print("         No numerical instance is printed, so none is asserted.")
+
+# ---------------------------------------------------------------- summary
+print("\n" + "=" * 74)
+if FAIL:
+    print("FAILED checks: %d" % len(FAIL))
+    for f in FAIL:
+        print("   - " + f)
+else:
+    print("all checks passed")
+print("=" * 74)

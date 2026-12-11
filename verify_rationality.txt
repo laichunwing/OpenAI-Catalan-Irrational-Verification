@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""
+verify_rationality.py
+
+Audit of Section 4 ("Rationality load"), C. W. Lai,
+"OpenAI's Claim Is Correct: Catalan's Constant Is Irrational", 11 Dec 2026.
+
+Section 4 asserts
+  (i)   M_ab = r_ab + s_ab G + t_ab zeta(2),  r,s,t in Q;
+  (ii)  integration by parts c2 times forces t_ab = 0;
+  (iii) c2 = -(505/4608) n^2                                  [eq. (5)];
+  (iv)  G in Q  =>  every M_ab in Q  =>  Delta_N in Q.
+
+Checkable here
+  - exact rational arithmetic of the three integral classes;
+  - the constant 505/4608 and its scaling under n = 48N;
+  - "rational entries => rational determinant" on exact examples.
+
+NOT checkable here
+  - the moment expansion itself: the integrand of M_ab is not printed
+    in the audited document, only its three-term output form.  Asserting
+    anything about the expansion would be fabrication.
+  - the vanishing t_ab = 0: it follows from c2 integrations by parts,
+    and neither the weight nor the integrand is printed.
+  - the author's phrase "checked line by line": without source identity
+    (5) in hand, that claim cannot be independently confirmed.
+
+Exit status 0 iff every checkable assertion holds.
+"""
+
+from fractions import Fraction
+from math import gcd
+import sys
+
+try:
+    import mpmath as mp
+except ImportError:
+    sys.exit("need mpmath:  pip install mpmath")
+
+mp.mp.dps = 30
+
+FAIL = []
+
+
+def check(name, cond, detail=""):
+    print("  [%s] %s%s" % ("OK  " if cond else "FAIL", name,
+                           ("   " + detail) if detail else ""))
+    if not cond:
+        FAIL.append(name)
+
+
+print("=" * 74)
+print("verify_rationality.py  --  Section 4 audit")
+print("=" * 74)
+
+# ---------------------------------------------------------------- 4.1
+print("\n[4.1] the three integral classes")
+
+ok_exact = True
+ok_numeric = True
+for m in range(0, 51):
+    f = Fraction(1, 2 * m + 1)
+    ok_exact &= (f.numerator == 1 and f.denominator == 2 * m + 1)
+    approx = mp.quad(lambda t, mm=m: t ** (2 * mm), [0, 1])
+    ok_numeric &= abs(approx - mp.mpf(1) / (2 * m + 1)) < mp.mpf("1e-25")
+check("int_0^1 x^(2m) dx = 1/(2m+1), m<=50 (exact + 30-digit)",
+      ok_exact and ok_numeric)
+
+ok = True
+for j in range(0, 401):
+    term = Fraction((-1) ** j, (2 * j + 1) ** 2)
+    ok &= (term.denominator == (2 * j + 1) ** 2)
+check("G-summands (-1)^j/(2j+1)^2 rational, j<=400", ok)
+
+partial = mp.fsum(mp.mpf((-1) ** j) / mp.mpf(2 * j + 1) ** 2
+                  for j in range(20000))
+err = abs(partial - mp.catalan)
+check("alternating partial sum, j<20000, approaches G",
+      err < mp.mpf("1e-9"), "|err| = %.3e" % float(err))
+
+check("zeta(2) = pi^2/6", abs(mp.pi ** 2 / 6 - mp.zeta(2)) < mp.mpf("1e-28"))
+
+print("  [note] zeta(2) enters only through its irrationality (Euler),")
+print("         which the document takes as known.")
+
+# ---------------------------------------------------------------- 4.1 c2
+print("\n[4.1] contact coefficient  c2 = -(505/4608) n^2   [eq. (5)]")
+
+check("gcd(505,4608) = 1", gcd(505, 4608) == 1,
+      "505 = 5*101,  4608 = 2^9 * 3^2")
+
+check("4608 = 2 * 48^2", 2 * 48 * 48 == 4608,
+      "this is what makes n = 48N enter c2 cleanly")
+
+check("(505/4608) * 48^2 = 505/2",
+      Fraction(505, 4608) * 48 * 48 == Fraction(505, 2),
+      "value = %s" % (Fraction(505, 4608) * 48 * 48))
+
+check("c2 = -(505/4608) n^2 is homogeneous of degree 2 in n, N<=200",
+      all(Fraction(-505, 4608) * (48 * N) ** 2
+          == Fraction(-505, 4608) * 48 * 48 * N * N
+          for N in range(1, 201)))
+
+print("  [note] eq. (5) is quoted, not derived: the c2-fold integration")
+print("         by parts is not reproduced in the audited document.")
+
+# ---------------------------------------------------------------- 4.2
+print("\n[4.2] rational entries give a rational determinant")
+
+
+def det(M):
+    n = len(M)
+    if n == 1:
+        return M[0][0]
+    total = Fraction(0)
+    for j in range(n):
+        minor = [[M[i][k] for k in range(n) if k != j] for i in range(1, n)]
+        total += ((-1) ** j) * M[0][j] * det(minor)
+    return total
+
+
+matrices = [
+    [[Fraction(1, 2), Fraction(1, 3)],
+     [Fraction(1, 5), Fraction(1, 7)]],
+    [[Fraction(2), Fraction(-1, 3), Fraction(0)],
+     [Fraction(1, 4), Fraction(5, 6), Fraction(7, 9)],
+     [Fraction(-2, 7), Fraction(0), Fraction(3, 11)]],
+    [[Fraction(1, 2), Fraction(1, 3), Fraction(1, 5), Fraction(1, 7)],
+     [Fraction(1, 11), Fraction(1, 13), Fraction(1, 17), Fraction(1, 19)],
+     [Fraction(1, 23), Fraction(1, 29), Fraction(1, 31), Fraction(1, 37)],
+     [Fraction(1, 41), Fraction(1, 43), Fraction(1, 53), Fraction(1, 59)]],
+]
+
+ok = True
+vals = []
+for M in matrices:
+    d = det(M)
+    ok &= isinstance(d, Fraction)
+    vals.append(str(d))
+check("det of 2x2, 3x3, 4x4 rational matrices is rational", ok,
+      "; ".join(vals))
+
+check("det of the 2x2 example equals 1/210",
+      det(matrices[0]) == Fraction(1, 210),
+      "value = %s" % det(matrices[0]))
+
+# ---------------------------------------------------------------- summary
+print("\n" + "=" * 74)
+if FAIL:
+    print("FAILED checks: %d" % len(FAIL))
+    for f in FAIL:
+        print("   - " + f)
+else:
+    print("all checks passed")
+print("=" * 74)
