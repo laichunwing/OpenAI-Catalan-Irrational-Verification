@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """
 verify_nonvanishing.py  --  Section 4 audit
 
