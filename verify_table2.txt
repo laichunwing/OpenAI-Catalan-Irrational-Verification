@@ -1,19 +1,18 @@
-# verify_table2.py -- Catalan determinant bound, Table 2, all 50 rows.
-# python3 verify_table2.py        (needs: pip install mpmath)
+# verify_table2.py -- PROGRAM 5, standalone.
+# Checks Table 2 (source pp. 39--40) and the two norm constants (p. 40).
 #
-# Formulae (paper Eq. 61, 76, 77 and the X_k / Y_k definitions):
-#   alpha=11/48  beta=7/48  gamma=4/48  eta=2/48      (n = 48, Eq. 61)
-#   W_k(x) = (a+2g)log|x| + 2e*log(1-x) - (k/2+a+e+g)log(1+x^2)
-#   W_s(s) = b*log s + g*log(1-s)
-#   D(x)   = 2g - 2x^2/(1+x^2)                        (Eq. 76)
-#   ||u||_*^2 = sum l_k^2/k + 2 sum l_k r_z z^k/k - sum r_z r_z' Log(1-zz')
-#   T(u,x) = sum l_k T_k(x)/k - (1/2) sum r_z Log(1-2xz+z^2)
-#   S(u,x) = sum l_k x^k/k - sum r_z Log(1-xz)        (Eq. 77)
-#   X_k = W_k + lam_k D - 2k T(p,x) - S(v,x)
-#   Y_k = b*log x + g*log(1-x) + 2 T(v,x)
+# This script verifies finite arithmetic:
+#   - the 50 Table 2 rows against Eqs. (76), (77), (91)
+#   - the norm constants .778415976284 (kappa=2) and .931985203901
+#     (kappa=1) computed from Eq. (90)
 #
-# Table 2 values are rational upper bounds rounded UP to 12 decimals, so
-# the acceptance test is   computed <= tabulated + 1e-12.
+# Analytic steps (derivative bounds, Descartes root counts, interval
+# evaluation) are verified in the report against source pp. 37--41,
+# not recomputed here.
+#
+# Table 2 values are rational upper bounds rounded UP to 12 decimals
+# after the remainder allowance. Hence computed <= tabulated (up to
+# numerical error). We use a tight tolerance 1e-14.
 
 import re
 import mpmath as mp
@@ -26,10 +25,11 @@ BETA  = mp.mpf(7)  / 48
 GAMMA = mp.mpf(4)  / 48
 ETA   = mp.mpf(2)  / 48
 
-LAM = {2: mp.mpf(0), 1: mp.mpf('2.47405979')}   # lambda_2 = 0, lambda_1 from certificate
-SCL = mp.mpf(10) ** -8                          # coefficient factor 1e-8
+LAM = {2: mp.mpf(0), 1: mp.mpf('2.47405979')}
+SCL = mp.mpf(10) ** -8
+TOL = mp.mpf('1e-14')
 
-# ---- Table 2, p.39-40, verbatim: kappa, func, 1e10*x, type, upper bound ----
+# ---- Table 2, pp. 39--40, verbatim ----
 TABLE2 = """
 2 X-9601109148 B-0.984034048775
 2 X-8942317572 B-0.984375363807
@@ -83,17 +83,21 @@ TABLE2 = """
 1 Y 9454490138 B-1.428335358167
 """
 
-# ---- certificate coefficients (x 1e-8); d = 10 for kappa=2, d = 8 for kappa=1 ----
-P_FIN = {2: [45559127, -50750856, -6578767, 13970217, 4786184,
-             -4292433, -576704, 1311615, 671564, -346453],
-         1: [11913521, -79993701, -21956443, 37903579,
-             10744022, -2073193, 570246, -24939103]}
-V_FIN = {2: [-23910158, 21152432, -2885110, -11558199, 6485289,
-             1456821, -1912176, -2263524, 2742210, -1162454],
-         1: [-89913025, 52874280, 45168341, -30708629,
-             -19269841, 33922112, 9819141, -16992389]}
+# ---- certificate coefficients (x 1e-8), p. 35 ----
+P_FIN = {
+    2: [45559127, -50750856, -6578767, 13970217, 4786184,
+        -4292433, -576704, 1311615, 671564, -346453],
+    1: [11913521, -79993701, -21956443, 37903579,
+        10744022, -2073193, 570246, -24939103],
+}
+V_FIN = {
+    2: [-23910158, 21152432, -2885110, -11558199, 6485289,
+        1456821, -1912176, -2263524, 2742210, -1162454],
+    1: [-89913025, 52874280, 45168341, -30708629,
+        -19269841, 33922112, 9819141, -16992389],
+}
 
-# (z, a, b) -> poles z with r = (a - i b)/2 * 1e-8, plus conjugates
+# (z, a, b) -> pole z with r = (a - i b)/2 * 1e-8, plus conjugates
 P_TAIL = [(0.85, -9338452, None), (0.94, -2141509, None),
           (0.7j, -66277922, -31907569), (0.85j, -1231651, 6002645),
           (0.092+0.92j, -3225918, 8928234), (-0.092+0.92j, -2105536, -9091287)]
@@ -106,7 +110,7 @@ V_TAIL = [(-0.8, 15199211, None), (-0.96, 4451662, None),
 
 # ---------------------------------------------------------------- helpers
 def cheb(k, x):
-    """Chebyshev T_k(x) by recurrence (complex x)."""
+    """Chebyshev T_k(x) by recurrence."""
     if k == 0:
         return mp.mpc(1)
     t0, t1 = mp.mpc(1), mp.mpc(x)
@@ -134,13 +138,13 @@ def seq(kappa, which):
 def Wfun(kappa, x):
     x = mp.mpc(x)
     return ((ALPHA + 2*GAMMA)*mp.log(abs(x))
-            + 2*ETA*mp.log(1 - x)                       # + 2 eta log(1-x)
+            + 2*ETA*mp.log(1 - x)
             - (mp.mpf(kappa)/2 + ALPHA + ETA + GAMMA)*mp.log(1 + x*x))
 
 
 def Dfun(x):
     x = mp.mpf(x)
-    return 2*GAMMA - 2*x**2/(1 + x**2)                  # even function
+    return 2*GAMMA - 2*x**2/(1 + x**2)
 
 
 # ---------------------------------------------------------------- Eq. (77)
@@ -151,7 +155,7 @@ def Tfun(u, poles, x):
         if uk:
             tot += uk*cheb(k, x)/k
     for z, r in poles:
-        tot -= r/2 * mp.log(1 - 2*x*z + z*z)            # the -1/2 factor
+        tot -= r/2 * mp.log(1 - 2*x*z + z*z)
     return tot
 
 
@@ -167,7 +171,7 @@ def Sfun(l, poles, x):
 
 
 def norm_sq(l, poles):
-    """||u||_*^2 (Eq. 77 with poles)."""
+    """||u||_*^2 from Eq. (90)."""
     tot = mp.mpc(0)
     for k, lk in enumerate(l, 1):
         if lk:
@@ -184,7 +188,7 @@ def norm_sq(l, poles):
     return mp.re(tot)
 
 
-# ---------------------------------------------------------------- X_k, Y_k
+# ---------------------------------------------------------------- Eq. (91)
 def Xval(kappa, x):
     p, rp = seq(kappa, "p")
     v, rv = seq(kappa, "v")
@@ -194,10 +198,10 @@ def Xval(kappa, x):
 
 def Yval(kappa, x):
     v, rv = seq(kappa, "v")
-    return mp.re(BETA*mp.log(x) + GAMMA*mp.log(1 - x) + 2*Tfun(v, rv, x))
+    return mp.re(BETA*mp.log(x) + GAMMA*mp.log(1 - x)
+                 + 2*Tfun(v, rv, x))
 
 
-# ---------------------------------------------------------------- main
 def main():
     tok = re.compile(r'([12])\s*([XY])\s*(-?\d+)\s*([BP])\s*(-?\d+\.\d+)')
     rows = [(int(k), f, int(x), t, mp.mpf(v))
@@ -208,36 +212,46 @@ def main():
         print("parser lost rows -- stopping")
         return
 
-    # reference values (Eq. 90 norm constants), printed for information
+    # norm constants, p. 40
+    printed_norm = {2: mp.mpf('.778415976284'), 1: mp.mpf('.931985203901')}
+    norm_ok = True
     for k in (2, 1):
-        p, rp = seq(k, "p"); v, rv = seq(k, "v")
-        print("k=%d   k*||p||_*^2 + ||v||_*^2/2 = %s"
-              % (k, mp.nstr(k*norm_sq(p, rp) + norm_sq(v, rv)/2, 14)))
+        p, rp = seq(k, "p")
+        v, rv = seq(k, "v")
+        E = k*norm_sq(p, rp) + norm_sq(v, rv)/2
+        d = E - printed_norm[k]
+        good = (-mp.mpf('1e-12') <= d <= mp.mpf('1e-12'))
+        norm_ok = norm_ok and good
+        print("k=%d  norm constant  got %s  printed %s  diff %s  %s"
+              % (k, mp.nstr(E, 15), mp.nstr(printed_norm[k], 13),
+                 mp.nstr(d, 4), "ok" if good else "BAD"))
 
     ok = 0
     worst = None
-    print("\n k ty x                computed        tabulated        diff")
+    print("\n k ty x                  computed        tabulated        diff")
     for k, f, x10, typ, tab in rows:
         x = mp.mpf(x10) * mp.mpf('1e-10')
-        if f == "X":
-            got = Xval(k, x)
-        else:
-            got = Yval(k, x)
+        got = Xval(k, x) if f == "X" else Yval(k, x)
         diff = got - tab
-        good = diff <= mp.mpf('1e-12')
+        good = diff <= TOL
         ok += good
         if worst is None or diff > worst[0]:
             worst = (diff, k, f, x10, typ)
-        print(" %d  %s %-16s %-15s %-15s %-9s %s" % (
+        print(" %d  %s %-18s %-15s %-15s %-9s %s" % (
             k, f, mp.nstr(x, 11), mp.nstr(got, 13), mp.nstr(tab, 13),
             mp.nstr(diff, 4), "ok" if good else "BAD"))
 
-    print("\n%d / %d rows satisfy computed <= tabulated + 1e-12" % (ok, n))
-    if ok == n:
-        print("ALL ROWS MATCH")
+    print("\n%d / %d rows satisfy computed <= tabulated + %s"
+          % (ok, n, mp.nstr(TOL, 2)))
+    if ok == n and norm_ok:
+        print("ALL ROWS AND NORM CONSTANTS MATCH")
         return
-    d, k, f, x10, typ = worst
-    print("worst violation: %s at k=%d %s x=%d (%s)" % (mp.nstr(d, 4), k, f, x10, typ))
+    if not norm_ok:
+        print("NORM CONSTANT CHECK FAILED")
+    if worst and worst[0] > TOL:
+        d, k, f, x10, typ = worst
+        print("worst violation: %s at k=%d %s x=%d (%s)"
+              % (mp.nstr(d, 4), k, f, x10, typ))
 
 
 if __name__ == "__main__":
