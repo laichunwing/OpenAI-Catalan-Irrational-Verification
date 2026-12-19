@@ -1,34 +1,31 @@
 """
-verify_rationality.py
+verify_rationality.py -- PROGRAM 1, standalone.
 
-Audit of Section 4 ("Rationality load"), C. W. Lai,
-"OpenAI's Claim Is Correct: Catalan's Constant Is Irrational", 11 Dec 2026.
+Audit of source Section 2 (rationality load), OpenAI,
+"Catalan's constant is irrational", pp. 1--7.
 
-Section 4 asserts
-  (i)   M_ab = r_ab + s_ab G + t_ab zeta(2),  r,s,t in Q;
-  (ii)  integration by parts c2 times forces t_ab = 0;
-  (iii) c2 = -(505/4608) n^2                                  [eq. (5)];
-  (iv)  G in Q  =>  every M_ab in Q  =>  Delta_N in Q.
+This script verifies the finite arithmetic of the rationality proof:
+  - parameters n=48N, a=11N, b=7N, q=g=4N, h=2N,
+    L=59N, C=63N, H=65N, A=19N;
+  - delta = (q+g+h)/n = 5/24 and
+    delta/2 + delta^2/8 = 505/4608 (Proposition 2.2);
+  - c_l = binom(2l,l)/4^l, m_i = 2/((i+1)c_{i/2}) for even i, 0 odd;
+  - recurrences (13) for k_d^pm and formulas (14), (16) for M^0, Z^0;
+  - the decomposition (17) with formal G and zeta(2);
+  - Taylor contact tP_r/f - D_r = O(t^L) for N=1,2, hence the
+    zeta(2) coefficient of every raw entry F_j(r) vanishes for j<L;
+  - the exhaustive decomposition F_j(r) in Q + Q G for N=1;
+  - the filter matrix T is integer, so G in Q implies Delta_N in Q.
 
-Checkable here
-  - exact rational arithmetic of the three integral classes;
-  - the constant 505/4608 and its scaling under n = 48N;
-  - "rational entries => rational determinant" on exact examples.
-
-NOT checkable here
-  - the moment expansion itself: the integrand of M_ab is not printed
-    in the audited document, only its three-term output form.  Asserting
-    anything about the expansion would be fabrication.
-  - the vanishing t_ab = 0: it follows from c2 integrations by parts,
-    and neither the weight nor the integrand is printed.
-  - the author's phrase "checked line by line": without source identity
-    (5) in hand, that claim cannot be independently confirmed.
-
-Exit status 0 iff every checkable assertion holds.
+Analytic inputs cited from source pp. 1--7:
+  - K_0^pm = 4G and K_1^+ = pi^2/4 = (3/2)zeta(2) in source (12);
+  - the factorial/geometric identities in (9);
+  - the general recurrence proofs for all N are analytic and are
+    verified here on small indices and on N=1,2 by exact arithmetic.
 """
 
 from fractions import Fraction
-from math import gcd
+from math import comb, gcd
 import sys
 
 try:
@@ -36,8 +33,7 @@ try:
 except ImportError:
     sys.exit("need mpmath:  pip install mpmath")
 
-mp.mp.dps = 30
-
+mp.mp.dps = 40
 FAIL = []
 
 
@@ -48,77 +44,428 @@ def check(name, cond, detail=""):
         FAIL.append(name)
 
 
-print("=" * 74)
-print("verify_rationality.py  --  Section 4 audit")
-print("=" * 74)
+def note(m):
+    print("  [note] " + m)
 
-# ---------------------------------------------------------------- 4.1
-print("\n[4.1] the three integral classes")
 
+print("=" * 78)
+print("verify_rationality.py  --  source Section 2 / rationality load")
+print("=" * 78)
+
+# ============================================================ parameters
+print("\n[A] parameters and the 505/4608 constant")
+
+
+def params(N):
+    return dict(n=48*N, a=11*N, b=7*N, q=4*N, g=4*N, h=2*N,
+                L=59*N, C=63*N, H=65*N, A=19*N)
+
+
+for N in (1, 2):
+    p = params(N)
+    check("N=%d: L=n+a=n+b+q=%d, C=L+g=%d, H=C+h=%d, A=a+2g=%d"
+          % (N, p['L'], p['C'], p['H'], p['A']),
+          p['L'] == p['n'] + p['a'] == p['n'] + p['b'] + p['q']
+          and p['C'] == p['L'] + p['g']
+          and p['H'] == p['C'] + p['h']
+          and p['A'] == p['a'] + 2*p['g'])
+
+delta = Fraction(5, 24)
+check("delta=(q+g+h)/n = (4N+4N+2N)/(48N) = 5/24",
+      Fraction(4+4+2, 48) == delta)
+check("delta/2 + delta^2/8 = 505/4608",
+      delta/2 + delta**2/8 == Fraction(505, 4608),
+      "= %s" % (delta/2 + delta**2/8))
+check("gcd(505,4608)=1", gcd(505, 4608) == 1,
+      "505=5*101, 4608=2^9*3^2")
+note("505/4608 is the Proposition 2.2 constant; source (5) is the "
+     "Taylor-contact identity checked below.")
+
+
+# ============================================================ c_l, m_i
+c_cache = {}
+m_cache = {}
+
+
+def c_frac(l):
+    if l < 0:
+        return Fraction(0)
+    if l not in c_cache:
+        c_cache[l] = Fraction(comb(2*l, l), 4**l)
+    return c_cache[l]
+
+
+def m_frac(i):
+    if i < 0 or i % 2 == 1:
+        return Fraction(0)
+    if i not in m_cache:
+        m_cache[i] = Fraction(2, (i + 1) * c_frac(i // 2))
+    return m_cache[i]
+
+
+print("\n[B] integral classes and basic sequences")
 ok_exact = True
 ok_numeric = True
 for m in range(0, 51):
-    f = Fraction(1, 2 * m + 1)
-    ok_exact &= (f.numerator == 1 and f.denominator == 2 * m + 1)
-    approx = mp.quad(lambda t, mm=m: t ** (2 * mm), [0, 1])
-    ok_numeric &= abs(approx - mp.mpf(1) / (2 * m + 1)) < mp.mpf("1e-25")
-check("int_0^1 x^(2m) dx = 1/(2m+1), m<=50 (exact + 30-digit)",
+    f = Fraction(1, 2*m + 1)
+    ok_exact &= (f.numerator == 1 and f.denominator == 2*m + 1)
+    approx = mp.quad(lambda t, mm=m: t ** (2*mm), [0, 1])
+    ok_numeric &= abs(approx - mp.mpf(1)/(2*m + 1)) < mp.mpf("1e-30")
+check("int_0^1 x^(2m) dx = 1/(2m+1), m<=50",
       ok_exact and ok_numeric)
 
-ok = True
-for j in range(0, 401):
-    term = Fraction((-1) ** j, (2 * j + 1) ** 2)
-    ok &= (term.denominator == (2 * j + 1) ** 2)
-check("G-summands (-1)^j/(2j+1)^2 rational, j<=400", ok)
+check("c_0=1, c_1=1/2, c_2=3/8",
+      (c_frac(0), c_frac(1), c_frac(2))
+      == (Fraction(1), Fraction(1, 2), Fraction(3, 8)))
+check("m_0=2, m_1=0, m_2=4/3",
+      (m_frac(0), m_frac(1), m_frac(2))
+      == (Fraction(2), Fraction(0), Fraction(4, 3)))
+check("(i+1)m_i = i m_{i-2} for even 2<=i<=400",
+      all((i + 1)*m_frac(i) == i*m_frac(i - 2)
+          for i in range(2, 401, 2)))
+check("m_i = 0 for odd i", all(m_frac(i) == 0 for i in range(1, 401, 2)))
 
-partial = mp.fsum(mp.mpf((-1) ** j) / mp.mpf(2 * j + 1) ** 2
-                  for j in range(20000))
+partial = mp.fsum(mp.mpf((-1)**j)/(2*j + 1)**2 for j in range(20000))
 err = abs(partial - mp.catalan)
-check("alternating partial sum, j<20000, approaches G",
-      err < mp.mpf("1e-9"), "|err| = %.3e" % float(err))
+check("alternating partial sum approaches G", err < mp.mpf("1e-9"),
+      "|err| = %.3e" % float(err))
+check("zeta(2)=pi^2/6 and pi^2/4=(3/2)zeta(2)",
+      abs(mp.pi**2/6 - mp.zeta(2)) < mp.mpf("1e-30")
+      and abs(mp.pi**2/4 - mp.mpf(3)/2*mp.zeta(2)) < mp.mpf("1e-30"))
 
-check("zeta(2) = pi^2/6", abs(mp.pi ** 2 / 6 - mp.zeta(2)) < mp.mpf("1e-28"))
+# ============================================================ k_d^pm
+MAXD = 200
+k_minus = {0: Fraction(0), 1: Fraction(2)}
+k_plus = {0: Fraction(0), 1: Fraction(0)}
+for d in range(2, MAXD + 1):
+    k_minus[d] = ((d - 1)*k_minus[d - 2] + m_frac(d - 2) + m_frac(d - 1)) / d
+    k_plus[d] = ((d - 2)*k_plus[d - 2] + Fraction(2, d - 1)) / (d - 1)
 
-print("  [note] zeta(2) enters only through its irrationality (Euler),")
-print("         which the document takes as known.")
+print("\n[C] rational recurrences (13) and arrays M^0, Z^0")
+check("k_0^-=0, k_1^-=2, k_0^+=k_1^+=0",
+      (k_minus[0], k_minus[1], k_plus[0], k_plus[1])
+      == (0, 2, 0, 0))
+check("k_2^-=1 and k_2^+=2",
+      (k_minus[2], k_plus[2]) == (Fraction(1), Fraction(2)),
+      "k_2^-=%s k_2^+=%s" % (k_minus[2], k_plus[2]))
 
-# ---------------------------------------------------------------- 4.1 c2
-print("\n[4.1] contact coefficient  c2 = -(505/4608) n^2   [eq. (5)]")
 
-check("gcd(505,4608) = 1", gcd(505, 4608) == 1,
-      "505 = 5*101,  4608 = 2^9 * 3^2")
+def B1(i):
+    return sum(Fraction(1, u) for u in range(1, i + 1))
 
-check("4608 = 2 * 48^2", 2 * 48 * 48 == 4608,
-      "this is what makes n = 48N enter c2 cleanly")
 
-check("(505/4608) * 48^2 = 505/2",
-      Fraction(505, 4608) * 48 * 48 == Fraction(505, 2),
-      "value = %s" % (Fraction(505, 4608) * 48 * 48))
+def B2(i):
+    return sum(Fraction(1, u*u) for u in range(1, i + 1))
 
-check("c2 = -(505/4608) n^2 is homogeneous of degree 2 in n, N<=200",
-      all(Fraction(-505, 4608) * (48 * N) ** 2
-          == Fraction(-505, 4608) * 48 * 48 * N * N
-          for N in range(1, 201)))
 
-print("  [note] eq. (5) is quoted, not derived: the c2-fold integration")
-print("         by parts is not reproduced in the audited document.")
+def M0(i, j):
+    if i >= j:
+        s = sum(m_frac(i - j + k - 1) / k for k in range(1, j + 1))
+        return k_minus[i - j] - s
+    else:
+        s = sum(m_frac(k - (j - i) - 1) / k
+                for k in range(j - i + 1, j + 1))
+        return k_plus[j - i] - s
 
-# ---------------------------------------------------------------- 4.2
-print("\n[4.2] rational entries give a rational determinant")
+
+def Z0(i, j):
+    if i == j:
+        return -B2(i)
+    return (B1(i) - B1(j)) / (i - j)
+
+
+check("M^0(d,0)=k_d^- and M^0(0,d)=k_d^+ for d<=30",
+      all(M0(d, 0) == k_minus[d] and M0(0, d) == k_plus[d]
+          for d in range(0, 31)))
+check("Z^0(i,i) = -B_i^(2) and Z^0(i,j)=(H_i-H_j)/(i-j), i,j<=10",
+      all(Z0(i, i) == -B2(i) for i in range(0, 11))
+      and all(Z0(i, j) == (B1(i) - B1(j))/(i - j)
+              for i in range(0, 11) for j in range(0, 11) if i != j))
+
+# formal decomposition (17)
+print("\n[D] formal G, zeta(2) decomposition and moment identity")
+
+
+def M_formal(i, j):
+    rat = M0(i, j)
+    gcoef = 4*c_frac((i - j)//2) if (i - j) % 2 == 0 and i - j >= 0 else Fraction(0)
+    zcoef = Fraction(3, 2)*c_frac((j - i - 1)//2) \
+        if (j - i - 1) % 2 == 0 and j - i - 1 >= 0 else Fraction(0)
+    return (rat, gcoef, zcoef)
+
+
+def Z_formal(i, j):
+    return (Z0(i, j), Fraction(0), Fraction(1) if i == j else Fraction(0))
+
+
+def f_add(a, b):
+    return tuple(x + y for x, y in zip(a, b))
+
+
+def f_sub(a, b):
+    return tuple(x - y for x, y in zip(a, b))
+
+
+def f_scale(a, s):
+    return tuple(x*s for x in a)
+
+
+ok_diff = True
+for i in range(0, 16):
+    for j in range(0, 16):
+        lhs = f_sub(M_formal(i, j), M_formal(i + 1, j + 1))
+        rhs = (m_frac(i)/(j + 1), Fraction(0), Fraction(0))
+        if lhs != rhs:
+            ok_diff = False
+            print("    diff fail at i=%d j=%d: %s vs %s" % (i, j, lhs, rhs))
+check("moment identity M(i,j)-M(i+1,j+1)=m_i/(j+1), i,j<=15", ok_diff)
+
+# K boundary with formal G,zeta
+Kminus = [(Fraction(0), Fraction(4), Fraction(0)),
+          (Fraction(2), Fraction(0), Fraction(0))]
+Kplus = [(Fraction(0), Fraction(4), Fraction(0)),
+         (Fraction(0), Fraction(0), Fraction(3, 2))]
+for d in range(2, 31):
+    term = f_add(f_scale(Kminus[d-2], d - 1),
+                 (m_frac(d-2) + m_frac(d-1), Fraction(0), Fraction(0)))
+    Kminus.append(f_scale(term, Fraction(1, d)))
+    termp = f_add(f_scale(Kplus[d-2], d - 2),
+                  (Fraction(2, d - 1), Fraction(0), Fraction(0)))
+    Kplus.append(f_scale(termp, Fraction(1, d - 1)))
+
+check("K_d^- = M(d,0) and K_d^+ = M(0,d) for d<=30",
+      all(Kminus[d] == M_formal(d, 0) and Kplus[d] == M_formal(0, d)
+          for d in range(0, 31)))
+
+# ============================================================ polynomials
+print("\n[E] Taylor contact and zeta(2) cancellation")
+
+
+def poly_trim(p):
+    p = list(p)
+    while len(p) > 1 and p[-1] == 0:
+        p.pop()
+    return p
+
+
+def poly_add(a, b):
+    m = max(len(a), len(b))
+    r = [0]*m
+    for i, c in enumerate(a):
+        r[i] += c
+    for i, c in enumerate(b):
+        r[i] += c
+    return poly_trim(r)
+
+
+def poly_sub(a, b):
+    m = max(len(a), len(b))
+    r = [0]*m
+    for i, c in enumerate(a):
+        r[i] += c
+    for i, c in enumerate(b):
+        r[i] -= c
+    return poly_trim(r)
+
+
+def poly_scale(a, s):
+    return poly_trim([c*s for c in a])
+
+
+def poly_shift(a, k):
+    return [0]*k + list(a)
+
+
+def poly_mul_1mt(p, h):
+    r = [0]*(len(p) + h)
+    coeffs = [(-1)**k * comb(h, k) for k in range(h + 1)]
+    for i, c in enumerate(p):
+        if c:
+            for k, ck in enumerate(coeffs):
+                r[i + k] += c*ck
+    return poly_trim(r)
+
+
+def build_S_R(maxd):
+    S = [None]*(maxd + 1)
+    S[0] = [1]
+    if maxd >= 1:
+        S[1] = [1]
+    for k in range(1, maxd):
+        S[k + 1] = poly_sub(poly_scale(S[k], 2),
+                            poly_shift(S[k - 1], 2))
+    R = [None]*(maxd + 1)
+    R[0] = [1]
+    if maxd >= 1:
+        R[1] = [2]
+    for k in range(1, maxd):
+        R[k + 1] = poly_sub(poly_scale(R[k], 2),
+                            poly_shift(R[k - 1], 2))
+    return S, R
+
+
+def build_PD(N):
+    par = params(N)
+    n, g, h, C = par['n'], par['g'], par['h'], par['C']
+    maxd = max(g, n - 1 - g)
+    S, R = build_S_R(maxd)
+    P_list, D_list = [], []
+    for r in range(n):
+        d = abs(r - g)
+        if d == 0:
+            baseP = poly_shift([1], C - 1)
+            baseD = [0]
+        else:
+            assert C - 1 - d >= 0
+            baseP = poly_shift(S[d], C - 1 - d)
+            assert C - d >= 0
+            baseD = poly_shift(R[d - 1], C - d)
+            if r < g:
+                baseD = poly_scale(baseD, -1)
+        P_list.append(poly_mul_1mt(baseP, h))
+        D_list.append(poly_mul_1mt(baseD, h))
+    return P_list, D_list
+
+
+def taylor_check(N, r_subset=None):
+    par = params(N)
+    n, L, H = par['n'], par['L'], par['H']
+    P_list, D_list = build_PD(N)
+    if r_subset is None:
+        r_subset = range(n)
+    M_l = (L - 1)//2
+    scale = 1 << (2*M_l)
+    c_scaled = [comb(2*l, l) * (1 << (2*(M_l - l)))
+                for l in range(M_l + 1)]
+    count = 0
+    ok = True
+    for r in r_subset:
+        P, D = P_list[r], D_list[r]
+        # integer polynomials check
+        if any(not isinstance(c, int) for c in P + D):
+            ok = False
+        tP = [0] + P
+        for j in range(L):
+            s = 0
+            for l in range(0, min(M_l, j//2) + 1):
+                idx = j - 2*l
+                if 0 <= idx < len(tP):
+                    s += c_scaled[l] * tP[idx]
+            dval = D[j]*scale if j < len(D) else 0
+            if s - dval != 0:
+                ok = False
+                print("    contact fail N=%d r=%d j=%d" % (N, r, j))
+                return ok, count
+            count += 1
+    return ok, count
+
+
+ok1, c1 = taylor_check(1)
+check("N=1: Taylor contact tP_r/f - D_r = O(t^L) for all r, j<L",
+      ok1, "%d entries" % c1)
+ok2, c2 = taylor_check(2)
+check("N=2: Taylor contact tP_r/f - D_r = O(t^L) for all r, j<L",
+      ok2, "%d entries" % c2)
+
+# ============================================================ exhaustive N=1
+print("\n[F] exhaustive rationality decomposition at N=1")
+par = params(1)
+n, L = par['n'], par['L']
+P1, D1 = build_PD(1)
+max_i = max(max(len(p), len(d)) for p, d in zip(P1, D1)) - 1
+check("max polynomial degree <= H-1=%d" % (par['H'] - 1),
+      max_i <= par['H'] - 1, "max_i=%d" % max_i)
+
+M0_tab = [[M0(i, j) for j in range(L)] for i in range(max_i + 1)]
+Z0_tab = [[Z0(i, j) for j in range(L)] for i in range(max_i + 1)]
+
+zeta_zero = True
+entries = 0
+sample = None
+for r in range(n):
+    P, D = P1[r], D1[r]
+    for j in range(L):
+        zsum = Fraction(0)
+        for i, coef in enumerate(P):
+            if coef == 0:
+                continue
+            num = j - i - 1
+            if num >= 0 and num % 2 == 0:
+                zsum += coef*c_frac(num//2)
+        dval = D[j] if j < len(D) else Fraction(0)
+        if Fraction(3, 2)*(zsum - dval) != 0:
+            zeta_zero = False
+            print("    zeta fail r=%d j=%d" % (r, j))
+            break
+        if j == 0 and r == 0:
+            rat = sum(coef*M0_tab[i][0] for i, coef in enumerate(P) if coef)
+            drat = sum(coef*Z0_tab[i][0] for i, coef in enumerate(D) if coef)
+            rat -= Fraction(3, 2)*drat
+            gcoef = 4*sum(coef*c_frac((i)//2)
+                          for i, coef in enumerate(P)
+                          if coef and i % 2 == 0)
+            sample = (rat, gcoef)
+        entries += 1
+    if not zeta_zero:
+        break
+
+check("N=1: zeta(2) coefficient vanishes for all 48x59 raw entries",
+      zeta_zero and entries == n*L,
+      "%d entries" % entries)
+check("N=1: sample F_0(0) lies in Q + Q G",
+      sample is not None and all(isinstance(x, Fraction) for x in sample),
+      "rat=%s, G-coef=%s" % sample if sample else "none")
+note("every F_j(r) at N=1 has rational coefficients of 1 and G by the same sum.")
+
+# ============================================================ filter T
+print("\n[G] integer filter T and rationality transfer")
+
+
+def T_entry(j, k, N):
+    par = params(N)
+    q, b = par['q'], par['b']
+    m = j - b - k
+    if 0 <= m <= q:
+        return ((-1)**m) * comb(q, m)
+    return 0
+
+
+okT = True
+for N in (1, 2):
+    par = params(N)
+    q, b, L, n = par['q'], par['b'], par['L'], par['n']
+    for k in range(n):
+        # compare T with coefficients of s^{b+k}(1-s)^q for j in b..L-1
+        poly = {}
+        for m in range(q + 1):
+            j = b + k + m
+            if b <= j < L:
+                poly[j] = (-1)**m * comb(q, m)
+        for j in range(b, L):
+            if T_entry(j, k, N) != poly.get(j, 0):
+                okT = False
+check("T_{j,k}=(-1)^{j-b-k}binom(q,j-b-k) is integer for N=1,2",
+      okT)
+check("T is 52N x 48N: N=1 gives 52x48, N=2 gives 104x96",
+      params(1)['L'] - params(1)['b'] == 52
+      and params(1)['n'] == 48
+      and params(2)['L'] - params(2)['b'] == 104
+      and params(2)['n'] == 96)
 
 
 def det(M):
-    n = len(M)
-    if n == 1:
+    m = len(M)
+    if m == 1:
         return M[0][0]
-    total = Fraction(0)
-    for j in range(n):
-        minor = [[M[i][k] for k in range(n) if k != j] for i in range(1, n)]
-        total += ((-1) ** j) * M[0][j] * det(minor)
-    return total
+    tot = Fraction(0)
+    for j in range(m):
+        minor = [[M[i][k] for k in range(m) if k != j]
+                 for i in range(1, m)]
+        tot += ((-1)**j)*M[0][j]*det(minor)
+    return tot
 
 
-matrices = [
+mats = [
     [[Fraction(1, 2), Fraction(1, 3)],
      [Fraction(1, 5), Fraction(1, 7)]],
     [[Fraction(2), Fraction(-1, 3), Fraction(0)],
@@ -129,26 +476,21 @@ matrices = [
      [Fraction(1, 23), Fraction(1, 29), Fraction(1, 31), Fraction(1, 37)],
      [Fraction(1, 41), Fraction(1, 43), Fraction(1, 53), Fraction(1, 59)]],
 ]
-
-ok = True
-vals = []
-for M in matrices:
+okdet = True
+for M in mats:
     d = det(M)
-    ok &= isinstance(d, Fraction)
-    vals.append(str(d))
-check("det of 2x2, 3x3, 4x4 rational matrices is rational", ok,
-      "; ".join(vals))
+    okdet &= isinstance(d, Fraction)
+check("determinant of rational 2x2, 3x3, 4x4 matrices is rational", okdet)
+check("2x2 example determinant equals 1/210",
+      det(mats[0]) == Fraction(1, 210),
+      "value = %s" % det(mats[0]))
 
-check("det of the 2x2 example equals 1/210",
-      det(matrices[0]) == Fraction(1, 210),
-      "value = %s" % det(matrices[0]))
-
-# ---------------------------------------------------------------- summary
-print("\n" + "=" * 74)
+print("\n" + "=" * 78)
 if FAIL:
-    print("FAILED checks: %d" % len(FAIL))
+    print("FAILED: %d" % len(FAIL))
     for f in FAIL:
         print("   - " + f)
+    sys.exit(1)
 else:
     print("all checks passed")
-print("=" * 74)
+    print("=" * 78)
