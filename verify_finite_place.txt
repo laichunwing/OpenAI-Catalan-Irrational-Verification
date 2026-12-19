@@ -1,34 +1,36 @@
 """
-verify_finite_place.py
+verify_finite_place.py -- PROGRAM 2, standalone.
 
-Audit of Section 5 ("Finite-place load"), C. W. Lai,
-"OpenAI's Claim Is Correct: Catalan's Constant Is Irrational", 11 Dec 2026.
+Audit of source Section 3 (finite-place load), OpenAI,
+"Catalan's constant is irrational", pp. 8--19.
 
-Section 5 asserts
-  (i)   Lemma 3.1 gives three digit identities, tested on 3000+ tuples;
-  (ii)  int_0^65 d = 8609/2, by exact rational arithmetic;
-  (iii) the five-line p=2 loss computation ending at L_2 = -2.29080055;
-  (iv)  L_2 > -2.29084;
-  (v)   odd primes obey a uniform bound O(n sqrt(H) log H) = o(n^2).
+This script verifies the finite arithmetic:
+  - p=2: delta = 5/24, delta/2 + delta^2/8 = 505/4608
+    (Proposition 2.2);
+  - odd primes: the exact piecewise d(x) of source (43) on p. 17,
+    its eight exact integrals and sum 8609/2 = source (44);
+  - Lemma 3.1 digit identities over F_p for small odd primes:
+    E(t) = (1-t^2)^{(p-1)/2}, E_d = c_{d/2} for even d, zero for odd,
+    palindromic symmetry E_{p-1-d} = (-1)^{(p-1)/2} E_d, and the
+    block-sum identity sum_{j=0}^s c_j^2 = binom(2s,s) = (-1)^s mod p;
+  - the rational log 2 bound < 693149/10^6 from p. 19 and the exact
+    comparison -10556055541/4608000000 > -2.29084;
+  - the combined lower bound -8609/4608 - (1/2 + 505/4608) log 2 > -2.29084.
 
-Checkable here
-  - lines 1-3 of the p=2 computation, exactly;
-  - internal consistency of line 5 with lines 1 and 4;
-  - the inequality L_2 > -2.29084, using the exact value of L_2;
-  - the size of the deviation between the printed L_2 and the exact one.
+Analytic steps verified in the report against source pp. 10--19, not
+recomputed here:
+  - the digit-reduction proof of Lemma 3.1 for general p;
+  - the weighted prime-number-theorem passage (45);
+  - the small-prime bound O(n sqrt(H) log H) = o(n^2).
 
-NOT checkable here
-  - the three digit identities of Lemma 3.1: they are referred to but
-    not printed in the audited document.  Testing anything in their
-    place would be fabrication.
-  - the integral int_0^65 d = 8609/2: the integrand is not printed.
-    Only the resulting arithmetic can be audited.
-  - the odd-prime bound: it is asymptotic in N, not a numerical identity.
-
-Exit status 0 iff every checkable assertion holds.
+The earlier draft called the total bound "L_2" and attributed 8609/4608
+to p=2. That was a misattribution: 8609/4608 is the odd-prime integral,
+505/4608 is the p=2 contribution, and their combination with (1/2)log2
+is the total finite-place bound.
 """
 
 from fractions import Fraction
+from math import comb
 import sys
 
 try:
@@ -36,8 +38,7 @@ try:
 except ImportError:
     sys.exit("need mpmath:  pip install mpmath")
 
-mp.mp.dps = 30
-
+mp.mp.dps = 40
 FAIL = []
 
 
@@ -48,78 +49,167 @@ def check(name, cond, detail=""):
         FAIL.append(name)
 
 
-print("=" * 74)
-print("verify_finite_place.py  --  Section 5 audit")
-print("=" * 74)
+def note(m):
+    print("  [note] " + m)
 
-# ---------------------------------------------------------------- 5.1 setup
-print("\n[5.1] the p=2 loss, five printed lines")
-
-t1 = Fraction(8609, 4608)
-t2 = Fraction(505, 4608)
-t3 = Fraction(1, 2) + t2
 
 def to_mp(q):
     return mp.mpf(q.numerator) / mp.mpf(q.denominator)
 
-t4 = to_mp(t3) * mp.log(2)
-t5 = -to_mp(t1) - t4
 
-check("line 1: 8609/4608 = 1.86827257",
-      round(float(t1), 8) == 1.86827257,
-      "exact = %.10f" % float(t1))
+print("=" * 78)
+print("verify_finite_place.py  --  source Section 3 (finite place)")
+print("=" * 78)
 
-check("line 2: 505/4608 = 0.10959201",
-      round(float(t2), 8) == 0.10959201,
-      "exact = %.10f" % float(t2))
+# ============================================================ p=2
+print("\n[A] p=2 constant: Proposition 2.2")
 
-check("line 3: 1/2 + 505/4608 = 0.60959201",
-      round(float(t3), 8) == 0.60959201,
-      "exact = %.10f" % float(t3))
+delta = Fraction(5, 24)
+check("delta=(q+g+h)/n = 5/24", delta == Fraction(4+4+2, 48))
+check("delta/2 + delta^2/8 = 505/4608",
+      delta/2 + delta**2/8 == Fraction(505, 4608),
+      "= %s" % (delta/2 + delta**2/8))
+check("gcd(505,4608)=1",
+      __import__('math').gcd(505, 4608) == 1)
+note("p=2 contribution in source (42) is (1/2 + 505/4608) log 2.")
 
-print("  [note] line 4 prints 0.60959201 * log 2 = 0.42252798")
-print("         exact value                       = %s" % mp.nstr(t4, 12))
-print("         deviation                         = %.3e" % float(abs(t4 - mp.mpf("0.42252798"))))
+# ============================================================ d(x)
+print("\n[B] odd-prime piecewise d(x) and int_0^65 d = 8609/2")
 
-print("  [note] line 5 prints L_2 = -2.29080055")
-print("         exact value      = %s" % mp.nstr(t5, 12))
-print("         deviation        = %.3e" % float(abs(t5 - mp.mpf("-2.29080055"))))
 
-check("line 5 is internally consistent with lines 1 and 4",
-      abs((mp.mpf("1.86827257") + mp.mpf("0.42252798")) - mp.mpf("2.29080055"))
-      < mp.mpf("1e-12"),
-      "1.86827257 + 0.42252798 = 2.29080055")
+def integral_const(a, b, c):
+    return Fraction(c) * (b - a)
 
-check("printed L_2 deviates from exact L_2 by less than 1e-5",
-      abs(t5 - mp.mpf("-2.29080055")) < mp.mpf("1e-5"),
-      "deviation = %.3e" % float(abs(t5 - mp.mpf("-2.29080055"))))
 
-# ---------------------------------------------------------------- 5.1 bound
-print("\n[5.1] the inequality  L_2 > -2.29084")
+def integral_linear(a, b, c0, c1):
+    return Fraction(c0)*(b - a) + Fraction(c1)*(b*b - a*a)/2
 
-threshold = mp.mpf("-2.29084")
-check("exact L_2 > -2.29084", t5 > threshold,
-      "L_2 = %s,  margin = %.3e" % (mp.nstr(t5, 12), float(t5 - threshold)))
-check("printed L_2 > -2.29084", mp.mpf("-2.29080055") > threshold,
-      "margin = %.3e" % float(mp.mpf("-2.29080055") - threshold))
 
-print("  [note] the inequality holds with either value; the 9.0e-6 slip")
-print("         in line 4 does not reach the threshold.")
+pieces = [
+    (Fraction(0), Fraction(25), 'const', 96),
+    (Fraction(25), Fraction(29), 'lin', 146, -2),
+    (Fraction(29), Fraction(65, 2), 'const', 88),
+    (Fraction(65, 2), Fraction(69, 2), 'lin', 153, -2),
+    (Fraction(69, 2), Fraction(40), 'lin', 222, -4),
+    (Fraction(40), Fraction(58), 'lin', 182, -3),
+    (Fraction(58), Fraction(59), 'lin', 124, -2),
+    (Fraction(59), Fraction(65), 'lin', 65, -1),
+]
 
-# ---------------------------------------------------------------- 5.2
-print("\n[5.2] odd primes")
+expected = [2400, 368, 308, 172, Fraction(803, 2), 630, 7, 18]
+vals = []
+for piece in pieces:
+    if piece[2] == 'const':
+        a, b, _, c = piece
+        vals.append(integral_const(a, b, c))
+    else:
+        a, b, _, c0, c1 = piece
+        vals.append(integral_linear(a, b, c0, c1))
 
-print("  [note] the bound is lim inf L_p > -2.29084, obtained by summing")
-print("         v_p(Delta_N) log p over odd p and using")
-print("         O(n sqrt(H) log H) = o(n^2).  This is asymptotic in N.")
-print("         No numerical instance is printed, so none is asserted.")
+check("eight exact piecewise integrals match source (43)",
+      vals == [Fraction(v) for v in expected],
+      "values = %s" % [str(v) for v in vals])
+total = sum(vals, Fraction(0))
+check("sum of eight pieces = 8609/2",
+      total == Fraction(8609, 2),
+      "sum = %s" % total)
+note("source (44): int_0^65 d(x) dx = 8609/2.")
 
-# ---------------------------------------------------------------- summary
-print("\n" + "=" * 74)
+# ============================================================ rational bound
+print("\n[C] rational log 2 bound and exact comparison, p. 19")
+
+s_terms = sum(Fraction(1, (2*j + 1) * 3**(2*j + 1)) for j in range(6))
+tail = Fraction(9, 52 * 3**13)
+log2_upper = 2*s_terms + tail
+check("log2 < 693149/10^6",
+      log2_upper < Fraction(693149, 10**6),
+      "upper = %s" % log2_upper)
+check(".693146 < log2 < .693149",
+      mp.mpf('.693146') < mp.log(2) < mp.mpf('.693149'))
+
+num = Fraction(8609, 4608) + Fraction(2809, 4608)*Fraction(693149, 10**6)
+check("8609/4608 + (2809/4608)(693149/10^6) = 10556055541/4608000000",
+      num == Fraction(10556055541, 4608000000),
+      "= %s" % num)
+check("-10556055541/4608000000 > -2.29084",
+      -num > Fraction(-57271, 25000),
+      "value = %.12f" % float(-num))
+
+# ============================================================ Lemma 3.1
+print("\n[D] Lemma 3.1 digit identities over F_p")
+
+
+def c_mod(l, p):
+    return (comb(2*l, l) % p) * pow(pow(4, l, p), p - 2, p) % p
+
+
+def check_lemma31(p):
+    s = (p - 1)//2
+    poly = [1]
+    for _ in range(s):
+        new = [0]*(len(poly) + 2)
+        for i, v in enumerate(poly):
+            if v:
+                new[i] = (new[i] + v) % p
+                new[i + 2] = (new[i + 2] - v) % p
+        poly = new
+    E = [0]*p
+    for i, v in enumerate(poly):
+        if i < p:
+            E[i] = v % p
+    eps = 1 if s % 2 == 0 else p - 1
+    ok = True
+    for d in range(1, p, 2):
+        if E[d] % p != 0:
+            ok = False
+    for d in range(0, p, 2):
+        if E[d] % p != c_mod(d//2, p):
+            ok = False
+    for d in range(p):
+        if E[p - 1 - d] % p != (eps * E[d]) % p:
+            ok = False
+    lhs = sum(pow(c_mod(j, p), 2, p) for j in range(s + 1)) % p
+    rhs = comb(2*s, s) % p
+    if lhs != rhs or lhs != eps:
+        ok = False
+    return ok
+
+
+primes = [3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37]
+bad = [p for p in primes if not check_lemma31(p)]
+check("Lemma 3.1 identities hold for odd primes p<=37", not bad,
+      "bad primes = %s" % bad)
+note("the general-p proof is source pp. 11--13; the script checks the "
+     "polynomial identities on small primes.")
+
+# ============================================================ combined
+print("\n[E] combined finite-place lower bound")
+
+
+def exact_lower():
+    return -to_mp(Fraction(8609, 4608)) - (mp.mpf(1)/2 + to_mp(Fraction(505, 4608)))*mp.log(2)
+
+
+t5 = exact_lower()
+threshold = mp.mpf('-2.29084')
+check("exact total lower bound > -2.29084", t5 > threshold,
+      "value = %s  margin = %.3e"
+      % (mp.nstr(t5, 15), float(t5 - threshold)))
+check("certified rational lower bound > -2.29084",
+      -num > Fraction(-57271, 25000),
+      "value = %.12f" % float(-num))
+note("source (42): liminf L_p >= -8609/4608 - (1/2 + 505/4608) log 2 "
+     "> -2.29084.")
+note("the old draft called this total bound 'L_2'. The p=2 part alone "
+     "is (1/2 + 505/4608) log 2, approx 0.422528.")
+
+# ============================================================ summary
+print("\n" + "=" * 78)
 if FAIL:
-    print("FAILED checks: %d" % len(FAIL))
+    print("FAILED: %d" % len(FAIL))
     for f in FAIL:
         print("   - " + f)
+    sys.exit(1)
 else:
     print("all checks passed")
-print("=" * 74)
+    print("=" * 78)
