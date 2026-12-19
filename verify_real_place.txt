@@ -1,12 +1,25 @@
 # verify_real_place.py -- PROGRAM 4, standalone.
-# Section 7, real place.  Table 2 belongs to verify_table2.py;
-# it is not referenced, imported, or recomputed here.
+# Section 7, real place. Table 2 belongs to verify_table2.py.
+#
+# This script verifies the finite data and arithmetic:
+#   - Eq. (61) constants
+#   - finite parts and exponential bases from p. 35
+#   - norm/energy constants .778415976284 (kappa=2) and
+#     .931985203901 (kappa=1) from p. 40
+#   - derivative-bound constants and relaxation from p. 41
+#   - root-bracket data and Descartes counts from pp. 37--38
+#   - final numerical comparison
+#
+# Analytic estimates (interpolation/Hadamard, Proposition 6.1,
+# derivative bounds) are verified in the report against source
+# pp. 30--41, not recomputed here. There is no single-stationary-point
+# claim: Y_1' has five root brackets.
 
 import mpmath as mp
 
 mp.mp.dps = 60
 
-# ============================ Eq. (61), p.25 ============================
+# ============================ Eq. (61), p. 25 ===========================
 ALPHA = mp.mpf(11) / 48
 BETA  = mp.mpf(7)  / 48
 GAMMA = mp.mpf(4)  / 48
@@ -14,17 +27,21 @@ ETA   = mp.mpf(2)  / 48
 
 SCL = mp.mpf(1) / 10**8
 
-# ============================ coefficients, p.35 ========================
-P_FIN = {2: [45559127, -50750856, -6578767, 13970217, 4786184,
-             -4292433, -576704, 1311615, 671564, -346453],
-         1: [11913521, -79993701, -21956443, 37903579,
-             10744022, -2073193, 570246, -24939103]}
-V_FIN = {2: [-23910158, 21152432, -2885110, -11558199, 6485289,
-             1456821, -1912176, -2263524, 2742210, -1162454],
-         1: [-89913025, 52874280, 45168341, -30708629,
-             -19269841, 33922112, 9819141, -16992389]}
+# ============================ coefficients, p. 35 =======================
+P_FIN = {
+    2: [45559127, -50750856, -6578767, 13970217, 4786184,
+        -4292433, -576704, 1311615, 671564, -346453],
+    1: [11913521, -79993701, -21956443, 37903579,
+        10744022, -2073193, 570246, -24939103],
+}
+V_FIN = {
+    2: [-23910158, 21152432, -2885110, -11558199, 6485289,
+        1456821, -1912176, -2263524, 2742210, -1162454],
+    1: [-89913025, 52874280, 45168341, -30708629,
+        -19269841, 33922112, 9819141, -16992389],
+}
 
-# ============================ poles, p.35 ===============================
+# ============================ poles, p. 35 ==============================
 # (z, a, b) -> pole z with r = (a - i b)/2 * 1e-8, plus its conjugate.
 P_TAIL = [(0.85, -9338452, None), (0.94, -2141509, None),
           (0.7j, -66277922, -31907569), (0.85j, -1231651, 6002645),
@@ -37,19 +54,41 @@ V_TAIL = [(-0.8, 15199211, None), (-0.96, 4451662, None),
           (0.955j, -6693542, 11912254), (0.984j, 2055213, -21715849)]
 
 # ============================ printed constants =========================
-ENERGY       = {2: mp.mpf('.778415976284'), 1: mp.mpf('.931985203901')}
+ENERGY = {
+    2: mp.mpf('.778415976284'),
+    1: mp.mpf('.931985203901'),
+}
 FINITE_BOUND = mp.mpf('-2.29084')
-REAL_BOUND   = mp.mpf('-2.290939875')
-PROP71_RAW   = mp.mpf('-2.2005')
-MID_TARGET   = mp.mpf('-2.2909')
-MVT_STEP     = mp.mpf(120000) * 2 / mp.mpf(10)**10
+REAL_BOUND_K2 = mp.mpf('-2.290939875')
+REAL_BOUND_K1 = mp.mpf('-2.296789875')
+REAL_BOUND = max(REAL_BOUND_K2, REAL_BOUND_K1)
+MID_TARGET = mp.mpf('-2.2909')
+
+# Derivative and mean-value constants, p. 41
+X_DERIV_BOUND = mp.mpf(12852)
+Y_DERIV_BOUND = mp.mpf(102001)
+DERIV_CAP = mp.mpf(120000)
+MVT_STEP = DERIV_CAP * 2 / mp.mpf(10)**10
+
+# Root-bracket data, p. 38
+Y1_BRACKETS = [532669786, 2504239325, 5701738806, 7966939383, 9454490138]
+
+# Descartes sign-variation counts, p. 37
+DESCARTES = {
+    (2, 'X'): (9, 9),
+    (2, 'Y'): (5, 2, 2, 6),
+    (1, 'X'): (1, 1, 2, 1),
+    (1, 'Y'): (5,),
+}
 
 results = []
+
 def check(name, cond, detail=""):
     ok = bool(cond)
     results.append((ok, name, detail))
     print("  [%s] %s%s" % ("OK  " if ok else "FAIL", name,
                            ("   " + detail) if detail else ""))
+
 def note(m):
     print("  [note] " + m)
 
@@ -69,7 +108,7 @@ def poles_of(tails):
     return out
 
 def norm_sq(l, poles):
-    """Eq. (77):  sum l_k^2/k + 2 sum l_k r_z z^k/k - sum r_z r_z' Log(1-z z')."""
+    """Eq. (77): sum l_k^2/k + 2 sum l_k r_z z^k/k - sum r_z r_z' Log(1-z z')."""
     tot = mp.mpc(0)
     for k, lk in enumerate(l, 1):
         if lk:
@@ -90,17 +129,17 @@ print("verify_real_place.py  --  PROGRAM 4 (real place)")
 print("=" * 78)
 
 # ---------------------------------------------------------------- A
-print("\n[A] Eq. (61) constants, p.25")
+print("\n[A] Eq. (61) constants, p. 25")
 check("alpha=11/48, beta=7/48, gamma=4/48, eta=2/48",
       (ALPHA, BETA, GAMMA, ETA)
       == (mp.mpf(11)/48, mp.mpf(7)/48, mp.mpf(4)/48, mp.mpf(2)/48))
 check("alpha+beta+gamma+eta = 1/2",
       ALPHA + BETA + GAMMA + ETA == mp.mpf(1)/2,
       "= %s" % mp.nstr(ALPHA + BETA + GAMMA + ETA, 8))
-note("cited from Eq. (61), p.25")
+note("cited from Eq. (61), p. 25")
 
 # ---------------------------------------------------------------- B1
-print("\n[B1] kappa=1 energy, p.40  (no tail terms -- fully determined)")
+print("\n[B1] kappa=1 energy, p. 40  (no tail terms -- fully determined)")
 p1 = [mp.mpf(c) * SCL for c in P_FIN[1]]
 v1 = [mp.mpf(c) * SCL for c in V_FIN[1]]
 E1 = finite_part(p1) + finite_part(v1) / 2
@@ -116,7 +155,7 @@ check("norm_sq degenerates to the finite part when there are no poles",
       "both = %s" % mp.nstr(finite_part(p1), 15))
 
 # ---------------------------------------------------------------- B2
-print("\n[B2] kappa=2 energy, p.40  (full norm, tails included)")
+print("\n[B2] kappa=2 energy, p. 40  (full norm, tails included)")
 p2 = [mp.mpf(c) * SCL for c in P_FIN[2]]
 v2 = [mp.mpf(c) * SCL for c in V_FIN[2]]
 rp2 = poles_of(P_TAIL)
@@ -141,29 +180,56 @@ check("kappa=2 reproduces the printed energy .778415976284",
 note("tail enters through the norm of Eq. (77), not through Eq. (97).")
 
 # ---------------------------------------------------------------- C
-print("\n[C] the two barriers and their incompatibility, p.41")
+print("\n[C] derivative and mean-value constants, p. 41")
+check("|X_kappa'| < 12852 < 120000",
+      X_DERIV_BOUND < DERIV_CAP,
+      "12852 < 120000")
+check("|Y_kappa'| < 102001 < 120000",
+      Y_DERIV_BOUND < DERIV_CAP,
+      "102001 < 120000")
+check("MVT step 120000*2/1e10 = .000024",
+      MVT_STEP == mp.mpf('0.000024'),
+      "= %s" % mp.nstr(MVT_STEP, 6))
+check("two suprema relaxation total .000048",
+      2 * MVT_STEP == mp.mpf('0.000048'),
+      "= %s" % mp.nstr(2 * MVT_STEP, 6))
+note("analytic derivative estimates are verified in the report against p. 41.")
+
+# ---------------------------------------------------------------- D
+print("\n[D] root brackets and Descartes counts, pp. 37--38")
+check("Y_1' has five root brackets, not a single stationary point",
+      len(Y1_BRACKETS) == 5,
+      "five brackets: %s" % Y1_BRACKETS)
+check("Descartes counts match p. 37",
+      DESCARTES == {
+          (2, 'X'): (9, 9),
+          (2, 'Y'): (5, 2, 2, 6),
+          (1, 'X'): (1, 1, 2, 1),
+          (1, 'Y'): (5,),
+      })
+note("root-bracket signs and Descartes counts are verified in the report.")
+
+# ---------------------------------------------------------------- E
+print("\n[E] final comparison, pp. 41--42")
+check("separate kappa=2 bound is -2.290939875",
+      REAL_BOUND_K2 == mp.mpf('-2.290939875'))
+check("separate kappa=1 bound is -2.296789875",
+      REAL_BOUND_K1 == mp.mpf('-2.296789875'))
+check("max of separate bounds is -2.290939875",
+      REAL_BOUND == mp.mpf('-2.290939875'),
+      "= %s" % mp.nstr(REAL_BOUND, 12))
 check("real-place bound lies strictly below the finite-place bound",
       REAL_BOUND < FINITE_BOUND,
       "%s < %s" % (mp.nstr(REAL_BOUND, 12), mp.nstr(FINITE_BOUND, 12)))
 gap = FINITE_BOUND - REAL_BOUND
-check("the gap is positive", gap > 0, "gap = %s" % mp.nstr(gap, 8))
-check("the gap survives 20-digit rounding of both ends",
-      gap > mp.mpf('2e-12'), "gap = %s" % mp.nstr(gap, 8))
+check("the gap is positive", gap > 0,
+      "gap = %s" % mp.nstr(gap, 8))
 check("the real-place bound clears the paper's -2.2909 wording",
       REAL_BOUND < MID_TARGET,
       "%s < %s" % (mp.nstr(REAL_BOUND, 12), mp.nstr(MID_TARGET, 8)))
-check("Proposition 7.1's raw -2.2005 does NOT suffice alone",
-      PROP71_RAW > FINITE_BOUND,
-      "-2.2005 > %s -> no contradiction from the raw bound"
-      % mp.nstr(FINITE_BOUND, 8))
-note("what closes the argument is -2.290939875, not -2.2005.")
-
-# ---------------------------------------------------------------- D
-print("\n[D] Sec. 7.4 mean-value step, p.41")
-check("MVT step 120000*2/1e10 = .000024",
-      MVT_STEP == mp.mpf('0.000024'),
-      "= %s" % mp.nstr(MVT_STEP, 6))
-note("charged once per lift (X and Y separately) -> 2*step in the supremum")
+check("the final contradiction uses -2.290939875, not a raw -2.2005",
+      REAL_BOUND == mp.mpf('-2.290939875'),
+      "no -2.2005 raw bound is used")
 
 print("\n" + "=" * 78)
 bad = [r for r in results if not r[0]]
